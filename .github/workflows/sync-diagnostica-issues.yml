@@ -1,0 +1,127 @@
+# Copiare questo file nel repository giulianopessot/Plan3D-Web in:
+#   .github/workflows/sync-diagnostica-issues.yml
+#
+# Secret richiesti su GitHub (Settings -> Secrets and variables -> Actions):
+#   - SUPABASE_URL              (es. https://xxxxxxxx.supabase.co)
+#   - SUPABASE_SERVICE_ROLE_KEY (chiave service_role di Supabase, solo lato server)
+
+name: Sync Diagnostica Reports to GitHub Issues
+
+on:
+  schedule:
+    - cron: '*/15 * * * *' # Controlla nuove segnalazioni ogni 15 minuti
+  workflow_dispatch:        # Avvio manuale dalla scheda Actions di GitHub
+
+permissions:
+  issues: write
+
+jobs:
+  sync-reports:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch unsynced reports and create GitHub Issues
+        uses: actions/github-script@v7
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        with:
+          script: |
+            const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+            const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+            if (!supabaseUrl || !serviceKey) {
+              core.setFailed('Configura SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY nei Secrets del repository.');
+              return;
+            }
+
+            const headers = {
+              apikey: serviceKey,
+              Authorization: `Bearer ${serviceKey}`,
+              'Content-Type': 'application/json'
+            };
+
+            const queryUrl =
+              `${supabaseUrl}/rest/v1/diagnostica_reports` +
+              `?select=id,created_at,description,app_version_name,app_version_code,build_type,package_name,language,unit_system,device_manufacturer,device_brand,device_model,android_version,sdk_int,cpu_cores,total_ram_mb,avail_ram_mb,max_heap_mb,free_heap_mb,performance_profile,screen_resolution,network_status,active_vehicle,warehouse_stats,last_crash_info,status` +
+              `&github_issue_number=is.null` +
+              `&order=created_at.asc` +
+              `&limit=25`;
+
+            const res = await fetch(queryUrl, { headers });
+            if (!res.ok) {
+              const errText = await res.text();
+              core.setFailed(`Errore lettura Supabase (${res.status}): ${errText}`);
+              return;
+            }
+
+            const reports = await res.json();
+            core.info(`Segnalazioni da sincronizzare: ${reports.length}`);
+
+            const safeCodeBlock = (obj) => {
+              if (!obj) return '_Nessun dato_';
+              return '```json\n' + JSON.stringify(obj, null, 2) + '\n```';
+            };
+
+            for (const r of reports) {
+              const singleLineDesc = (r.description || 'Segnalazione utente')
+                .replace(/\s+/g, ' ')
+                .trim();
+              const shortTitle = singleLineDesc.length > 72
+                ? singleLineDesc.slice(0, 69) + '...'
+                : singleLineDesc;
+              const versionTag = r.app_version_name ? `v${r.app_version_name}` : 'app';
+              const issueTitle = `[Diagnostica ${versionTag}] ${shortTitle}`;
+
+              // Nota privacy/GDPR: NON includere email, user_id o nickname in issue pubbliche.
+              const issueBody = [
+                `### Descrizione segnalazione`,
+                r.description || '_Vuota_',
+                ``,
+                `### Metadati tecnici`,
+                `- **Report ID (Supabase):** \`${r.id}\``,
+                `- **Data invio:** \`${r.created_at}\``,
+                `- **Stato:** \`${r.status}\``,
+                `- **App:** \`${r.package_name}\` v\`${r.app_version_name}\` (code \`${r.app_version_code}\`, build \`${r.build_type}\`)`,
+                `- **Lingua / Unità:** \`${r.language}\` / \`${r.unit_system}\``,
+                `- **Dispositivo:** ${r.device_manufacturer} ${r.device_brand} ${r.device_model} (Android ${r.android_version}, SDK ${r.sdk_int})`,
+                `- **Risorse:** ${r.cpu_cores} core • RAM ${r.avail_ram_mb}/${r.total_ram_mb} MB • Heap libero ${r.free_heap_mb}/${r.max_heap_mb} MB • Profilo \`${r.performance_profile}\``,
+                `- **Schermo / Rete:** \`${r.screen_resolution}\` • \`${r.network_status}\``,
+                ``,
+                `<details><summary>Veicolo attivo, statistiche magazzino e ultimo crash</summary>`,
+                ``,
+                `**Veicolo attivo**`,
+                safeCodeBlock(r.active_vehicle),
+                ``,
+                `**Statistiche magazzino**`,
+                safeCodeBlock(r.warehouse_stats),
+                ``,
+                `**Ultimo crash**`,
+                safeCodeBlock(r.last_crash_info),
+                `</details>`
+              ].join('\n');
+
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: issueTitle,
+                body: issueBody,
+                labels: ['bug']
+              });
+
+              const patchUrl = `${supabaseUrl}/rest/v1/diagnostica_reports?id=eq.${encodeURIComponent(r.id)}`;
+              const patchRes = await fetch(patchUrl, {
+                method: 'PATCH',
+                headers: { ...headers, Prefer: 'return=minimal' },
+                body: JSON.stringify({
+                  github_issue_number: created.data.number,
+                  github_issue_url: created.data.html_url,
+                  github_synced_at: new Date().toISOString()
+                })
+              });
+
+              if (!patchRes.ok) {
+                const patchErr = await patchRes.text();
+                core.warning(`Issue #${created.data.number} creata, ma errore aggiornamento Supabase per ${r.id}: ${patchErr}`);
+              } else {
+                core.info(`Sincronizzato report ${r.id} -> Issue #${created.data.number}`);
+              }
+            }
