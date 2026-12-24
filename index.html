@@ -50,6 +50,12 @@
                         Scopri la potenza
                     </a>
                 </div>
+                <div class="mt-6 inline-flex items-center space-x-3 bg-blue-800/70 border border-blue-400/30 rounded-xl px-4 py-2.5 text-sm text-blue-100 backdrop-blur-sm">
+                    <i class="fas fa-download text-blue-300"></i>
+                    <span>Download totali da GitHub:</span>
+                    <span id="githubDownloadCount" class="font-extrabold text-white text-base">...</span>
+                    <span id="githubLatestVersion" class="hidden bg-blue-600/80 text-white text-xs font-semibold px-2 py-0.5 rounded-full"></span>
+                </div>
             </div>
             <div class="md:w-1/2 flex justify-center">
                 <div class="bg-gray-800 rounded-3xl p-4 shadow-2xl border-4 border-gray-700">
@@ -264,6 +270,75 @@
             </div>
         </div>
     </footer>
+
+    <script>
+        (function () {
+            var countEl = document.getElementById("githubDownloadCount");
+            var versionEl = document.getElementById("githubLatestVersion");
+            if (!countEl) return;
+
+            var CACHE_KEY = "plan3d_gh_downloads_v1";
+            var CACHE_TTL_MS = 5 * 60 * 1000;
+
+            function renderStats(totalDownloads, latestTag) {
+                countEl.textContent = Number(totalDownloads || 0).toLocaleString("it-IT");
+                if (latestTag && versionEl) {
+                    versionEl.textContent = latestTag;
+                    versionEl.classList.remove("hidden");
+                }
+            }
+
+            try {
+                var cachedRaw = sessionStorage.getItem(CACHE_KEY);
+                if (cachedRaw) {
+                    var cached = JSON.parse(cachedRaw);
+                    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+                        renderStats(cached.total, cached.latestTag);
+                        return;
+                    }
+                }
+            } catch (_) {}
+
+            fetch("https://api.github.com/repos/giulianopessot/Plan3D-Web/releases?per_page=100", {
+                headers: { "Accept": "application/vnd.github+json" }
+            })
+                .then(function (res) {
+                    if (!res.ok) throw new Error("HTTP " + res.status);
+                    return res.json();
+                })
+                .then(function (releases) {
+                    if (!Array.isArray(releases)) throw new Error("Formato non valido");
+                    var totalApk = 0;
+                    var totalAll = 0;
+                    var latestTag = releases.length > 0 ? (releases[0].tag_name || "") : "";
+
+                    releases.forEach(function (rel) {
+                        if (!Array.isArray(rel.assets)) return;
+                        rel.assets.forEach(function (asset) {
+                            var count = Number(asset.download_count || 0);
+                            totalAll += count;
+                            if (typeof asset.name === "string" && asset.name.toLowerCase().endsWith(".apk")) {
+                                totalApk += count;
+                            }
+                        });
+                    });
+
+                    var total = totalApk > 0 ? totalApk : totalAll;
+                    renderStats(total, latestTag);
+
+                    try {
+                        sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+                            ts: Date.now(),
+                            total: total,
+                            latestTag: latestTag
+                        }));
+                    } catch (_) {}
+                })
+                .catch(function () {
+                    countEl.textContent = "N/D";
+                });
+        })();
+    </script>
 
 </body>
 </html>
