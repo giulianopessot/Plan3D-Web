@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plan3D — Conferma Account</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, #0b1324 0%, #152238 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 28px 24px;
+      max-width: 440px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .badge-ok { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.35); }
+    .badge-err { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.35); }
+    h1 { margin: 0 0 10px; font-size: 22px; }
+    p { margin: 0 0 20px; color: #cbd5e1; font-size: 14px; line-height: 1.55; }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 15px;
+      box-sizing: border-box;
+      margin-bottom: 12px;
+    }
+    .btn-primary { background: #38bdf8; color: #0f172a; }
+    .btn-secondary { background: transparent; color: #e2e8f0; border: 1px solid #475569; }
+    .hint { font-size: 12px; color: #94a3b8; margin: 4px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge badge-ok" id="statusBadge">Verifica completata</div>
+    <h1 id="titleText">Account confermato!</h1>
+    <p id="bodyText">
+      La tua email è stata verificata con successo. Ora puoi tornare sull'app <strong>Plan3D</strong> ed effettuare l'accesso con email e password.
+    </p>
+    <a class="btn btn-primary" id="openAppBtn" href="#">Apri l'app Plan3D</a>
+    <a class="btn btn-secondary" id="downloadApkBtn" href="https://github.com/giulianopessot/Plan3D-Web/releases">Scarica APK (Tutte le versioni)</a>
+    <a class="btn btn-secondary" id="siteBtn" href="https://giulianopessot.github.io/Plan3D-Web/">Vai al sito ufficiale Plan3D</a>
+    <p class="hint" id="hintText">Se hai aperto questo link da computer, puoi chiudere questa scheda e accedere dall'app sul telefono.</p>
+  </div>
+  <script>
+    (function () {
+      var query = new URLSearchParams(window.location.search);
+      var rawHash = window.location.hash ? window.location.hash.substring(1) : "";
+      var hash = new URLSearchParams(rawHash);
+
+      var error = query.get("error") || hash.get("error") || "";
+      var errorDesc = query.get("error_description") || hash.get("error_description") || "";
+      var type = query.get("type") || hash.get("type") || "";
+
+      var isItalian = (navigator.language || "it").toLowerCase().startsWith("it");
+
+      var badge = document.getElementById("statusBadge");
+      var title = document.getElementById("titleText");
+      var body = document.getElementById("bodyText");
+      var openBtn = document.getElementById("openAppBtn");
+      var downloadBtn = document.getElementById("downloadApkBtn");
+      var siteBtn = document.getElementById("siteBtn");
+      var hint = document.getElementById("hintText");
+
+      if (!isItalian) {
+        document.documentElement.lang = "en";
+        document.title = "Plan3D — Account Confirmation";
+        openBtn.textContent = "Open Plan3D App";
+        downloadBtn.textContent = "Download APK (All versions)";
+        siteBtn.textContent = "Visit official Plan3D website";
+        hint.textContent = "If you opened this link on a computer, you can close this tab and sign in from the app on your phone.";
+      }
+
+      if (error || errorDesc) {
+        badge.className = "badge badge-err";
+        if (isItalian) {
+          badge.textContent = "Link non valido o scaduto";
+          title.textContent = "Impossibile completare la verifica";
+          body.textContent = errorDesc || "Il link di conferma è scaduto oppure è già stato utilizzato. Apri Plan3D e prova ad accedere o a richiedere una nuova email.";
+        } else {
+          badge.textContent = "Invalid or expired link";
+          title.textContent = "Verification could not be completed";
+          body.textContent = errorDesc || "This confirmation link has expired or was already used. Open Plan3D and try signing in or requesting a new email.";
+        }
+      } else if (type === "recovery") {
+        if (isItalian) {
+          badge.textContent = "Recupero password";
+          title.textContent = "Ripristino password";
+          body.textContent = "Apri questo collegamento dal tuo dispositivo Android con Plan3D installato per completare l'accesso e aggiornare la password.";
+        } else {
+          badge.textContent = "Password recovery";
+          title.textContent = "Password reset";
+          body.textContent = "Open this link on your Android device with Plan3D installed to sign in and update your password.";
+        }
+      } else if (!isItalian) {
+        badge.textContent = "Verification complete";
+        title.textContent = "Account confirmed!";
+        body.innerHTML = "Your email has been verified successfully. You can now return to the <strong>Plan3D</strong> app and sign in with your email and password.";
+      }
+
+      var suffix = (window.location.search || "") + (window.location.hash || "");
+      var intentUrl =
+        "intent://auth-callback" + suffix +
+        "#Intent;scheme=plan3d;package=com.plan3d;" +
+        "S.browser_fallback_url=" + encodeURIComponent("https://github.com/giulianopessot/Plan3D-Web/releases") +
+        ";end";
+      openBtn.href = intentUrl;
+
+      var isAndroid = /Android/i.test(navigator.userAgent || "");
+      if (!isAndroid) {
+        openBtn.style.display = "none";
+      }
+    })();
+  </script>
+</body>
+</html>
